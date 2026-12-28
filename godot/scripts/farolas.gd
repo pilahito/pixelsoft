@@ -57,7 +57,7 @@ func _cilindro(st: SurfaceTool, c: Vector3, r0: float, r1: float, h: float, col:
 	for i in lados:
 		var a = TAU * i / lados; var b = TAU * (i + 1) / lados
 		var p = [Vector3(cos(a) * r0, 0, sin(a) * r0), Vector3(cos(b) * r0, 0, sin(b) * r0), Vector3(cos(a) * r1, h, sin(a) * r1), Vector3(cos(b) * r1, h, sin(b) * r1)]
-		for v in [p[0], p[2], p[1], p[1], p[2], p[3], Vector3(0, h, 0), p[3], p[2], Vector3.ZERO, p[0], p[1]]:
+		for v in [p[0], p[1], p[2], p[1], p[3], p[2], Vector3(0, h, 0), p[2], p[3], Vector3.ZERO, p[1], p[0]]:
 			st.set_color(col); st.add_vertex(c + v)
 
 func _malla_poste() -> ArrayMesh:

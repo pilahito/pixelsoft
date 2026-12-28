@@ -13,9 +13,12 @@ var calidad := "no"
 var _vista: SubViewport
 var _cam: Camera3D
 var _ent := Environment.new()
+var _principal: Camera3D
+var _entorno: Environment
+var _hay_agua := false
 
 func _init() -> void:
-	process_priority = 100   # despues de mover la camara principal
+	process_priority = 100   # su _process va despues de que camara.gd mueva la camara
 
 func configurar(q: String) -> void:
 	calidad = q if ESCALA.has(q) else "no"
@@ -45,6 +48,14 @@ func copiar_entorno(e: Environment) -> void:
 static func reflejar(t: Transform3D) -> Transform3D:
 	var m = Basis.from_scale(Vector3(1, -1, 1))
 	return Transform3D(Basis(m * -t.basis.x, m * t.basis.y, m * t.basis.z), Vector3(t.origin.x, 2.0 * ALTURA - t.origin.y, t.origin.z))
+
+## Guarda que hay que reflejar; la copia de la camara se hace en _process, cuando
+## ya se ha movido (si no, el reflejo iria un fotograma por detras al seguir a un Sim).
+func preparar(cam: Camera3D, entorno: Environment, hay_agua: bool) -> void:
+	_principal = cam; _entorno = entorno; _hay_agua = hay_agua
+
+func _process(_d: float) -> void:
+	if _principal: actualizar(_principal, _entorno, _hay_agua)
 
 func actualizar(cam: Camera3D, entorno: Environment, hay_agua: bool) -> void:
 	if _vista == null: return

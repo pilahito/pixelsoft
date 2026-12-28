@@ -36,6 +36,7 @@ func viento(v: float) -> void:
 	_mat.set_shader_parameter("viento", v)
 
 # ------------------------------------------------------------- mallas
+## Godot toma como cara visible la que va en sentido horario vista desde fuera.
 func _cara(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color, meceo: float) -> void:
 	var l = col.srgb_to_linear()
 	for p in [a, b, c]:
@@ -47,9 +48,9 @@ func _cono(st: SurfaceTool, y0: float, r0: float, y1: float, r1: float, lados: i
 		var a = TAU * i / lados; var b = TAU * (i + 1) / lados
 		var p0 = Vector3(cos(a) * r0, y0, sin(a) * r0); var p1 = Vector3(cos(b) * r0, y0, sin(b) * r0)
 		var q0 = Vector3(cos(a) * r1, y1, sin(a) * r1); var q1 = Vector3(cos(b) * r1, y1, sin(b) * r1)
-		_cara(st, p0, q0, p1, col, meceo)
-		if r1 > 0.0: _cara(st, p1, q0, q1, col, meceo)
-		if tapa: _cara(st, Vector3(0, y0, 0), p0, p1, col.darkened(0.25), meceo)
+		_cara(st, p0, p1, q0, col, meceo)
+		if r1 > 0.0: _cara(st, p1, q1, q0, col, meceo)
+		if tapa: _cara(st, Vector3(0, y0, 0), p1, p0, col.darkened(0.25), meceo)
 
 ## Bola facetada e irregular (copa, arbusto, roca), mas clara por arriba.
 func _bola(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, meceo: float, semilla: int, irregular := 0.16) -> void:

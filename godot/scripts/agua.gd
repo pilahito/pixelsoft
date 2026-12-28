@@ -145,4 +145,4 @@ func paso(cam: Camera3D, entorno: Environment, charcos: float, llueve: bool) -> 
 	if _charcos.visible:
 		_charcos.material_override.set_shader_parameter("cantidad", charcos)
 		_charcos.material_override.set_shader_parameter("lluvia", 1.0 if llueve else 0.0)
-	plano.actualizar(cam, entorno, _charcos.visible or _visor.is_on_screen())
+	plano.preparar(cam, entorno, _charcos.visible or _visor.is_on_screen())
