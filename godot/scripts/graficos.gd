@@ -15,6 +15,7 @@ const OPCIONES = [
 	["ssao", "Oclusión ambiental (SSAO)", "bool", null, true],
 	["ssr", "Reflejos (SSR)", "bool", null, true],
 	["ssil", "Luz indirecta (SSIL)", "bool", null, true],
+	["reflejo_plano", "Reflejos planos (lago y charcos)", "lista", ["no", "media", "alta"], true, "Vuelve a dibujar el pueblo reflejado en el agua. Es de lo más caro del menú: si te faltan FPS, bájalo primero."],
 	["niebla", "Niebla volumétrica", "bool", null, true],
 	["bloom", "Bloom / resplandor", "bool", null, false],
 	["aa", "Antialiasing", "lista", ["no", "fxaa", "smaa", "msaa2", "msaa4", "taa"], false],
@@ -24,6 +25,7 @@ const OPCIONES = [
 	["texturas", "Calidad de texturas", "lista", ["baja", "media", "alta"], false],
 	["lod", "Distancia de detalle (LOD)", "rango", [0.5, 4.0, 0.25], false],
 	["hierba", "Densidad de hierba", "rango", [0, 100, 10], false],
+	["paisaje", "Bosque, arbustos y flores", "rango", [0, 100, 10], false],
 	["vista", "Distancia de visión", "rango", [60, 400, 20], false],
 	["fps", "Límite de FPS", "lista", ["30", "60", "90", "120", "sin límite"], false],
 	["vsync", "VSync", "bool", null, false],
@@ -37,12 +39,12 @@ const OPCIONES = [
 ]
 
 const PRESETS = {
-	"bajo": {"sombras": "no", "dist_sombras": 30, "sombras_suaves": false, "gi": false, "ssao": false, "ssr": false, "ssil": false, "niebla": false, "bloom": false, "aa": "fxaa", "escala": 85, "texturas": "baja", "lod": 0.75, "hierba": 0, "vista": 100, "fps": "30", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.0, "gamma": 1.0, "color": "neutra", "cielo": false, "escalado": "Bilineal (escala manual)", "nitidez": 0.8},
-	"medio": {"sombras": "media", "dist_sombras": 60, "sombras_suaves": false, "gi": false, "ssao": false, "ssr": false, "ssil": false, "niebla": false, "bloom": false, "aa": "fxaa", "escala": 100, "texturas": "media", "lod": 1.0, "hierba": 0, "vista": 160, "fps": "60", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.0, "gamma": 1.0, "color": "neutra", "cielo": false, "escalado": "Desactivado (100 %)", "nitidez": 0.8},
-	"alto": {"sombras": "alta", "dist_sombras": 100, "sombras_suaves": true, "gi": false, "ssao": true, "ssr": false, "ssil": false, "niebla": false, "bloom": true, "aa": "msaa4", "escala": 100, "texturas": "alta", "lod": 2.0, "hierba": 40, "vista": 260, "fps": "60", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.0, "gamma": 1.0, "color": "neutra", "cielo": true, "escalado": "Desactivado (100 %)", "nitidez": 0.8},
-	"ultra": {"sombras": "ultra", "dist_sombras": 160, "sombras_suaves": true, "gi": true, "ssao": true, "ssr": true, "ssil": true, "niebla": true, "bloom": true, "aa": "msaa4", "escala": 100, "texturas": "alta", "lod": 4.0, "hierba": 100, "vista": 400, "fps": "sin límite", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.0, "gamma": 1.05, "color": "cine", "cielo": true, "escalado": "Desactivado (100 %)", "nitidez": 0.8},
+	"bajo": {"sombras": "no", "dist_sombras": 30, "sombras_suaves": false, "gi": false, "ssao": false, "ssr": false, "ssil": false, "niebla": false, "bloom": false, "aa": "fxaa", "escala": 85, "texturas": "baja", "lod": 0.75, "hierba": 0, "paisaje": 20, "reflejo_plano": "no", "vista": 100, "fps": "30", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.0, "gamma": 1.0, "color": "neutra", "cielo": false, "escalado": "Bilineal (escala manual)", "nitidez": 0.8},
+	"medio": {"sombras": "media", "dist_sombras": 60, "sombras_suaves": false, "gi": false, "ssao": false, "ssr": false, "ssil": false, "niebla": false, "bloom": false, "aa": "fxaa", "escala": 100, "texturas": "media", "lod": 1.0, "hierba": 0, "paisaje": 60, "reflejo_plano": "no", "vista": 160, "fps": "60", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.0, "gamma": 1.0, "color": "neutra", "cielo": false, "escalado": "Desactivado (100 %)", "nitidez": 0.8},
+	"alto": {"sombras": "alta", "dist_sombras": 100, "sombras_suaves": true, "gi": false, "ssao": true, "ssr": false, "ssil": false, "niebla": false, "bloom": true, "aa": "msaa4", "escala": 100, "texturas": "alta", "lod": 2.0, "hierba": 40, "paisaje": 80, "reflejo_plano": "no", "vista": 260, "fps": "60", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.0, "gamma": 1.0, "color": "neutra", "cielo": true, "escalado": "Desactivado (100 %)", "nitidez": 0.8},
+	"ultra": {"sombras": "ultra", "dist_sombras": 160, "sombras_suaves": true, "gi": true, "ssao": true, "ssr": true, "ssil": true, "niebla": true, "bloom": true, "aa": "msaa4", "escala": 100, "texturas": "alta", "lod": 4.0, "hierba": 100, "paisaje": 100, "reflejo_plano": "alta", "vista": 400, "fps": "sin límite", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.0, "gamma": 1.05, "color": "cine", "cielo": true, "escalado": "Desactivado (100 %)", "nitidez": 0.8},
 	# Movil 'Medio' = estilo Clash of Clans
-	"medio_movil": {"sombras": "no", "dist_sombras": 40, "sombras_suaves": false, "gi": false, "ssao": false, "ssr": false, "ssil": false, "niebla": false, "bloom": false, "aa": "msaa2", "escala": 100, "texturas": "media", "lod": 1.0, "hierba": 0, "vista": 140, "fps": "60", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.05, "gamma": 1.08, "color": "cartoon", "cielo": false, "escalado": "Desactivado (100 %)", "nitidez": 0.8},
+	"medio_movil": {"sombras": "no", "dist_sombras": 40, "sombras_suaves": false, "gi": false, "ssao": false, "ssr": false, "ssil": false, "niebla": false, "bloom": false, "aa": "msaa2", "escala": 100, "texturas": "media", "lod": 1.0, "hierba": 0, "paisaje": 40, "reflejo_plano": "no", "vista": 140, "fps": "60", "vsync": true, "desenfoque": false, "dof": false, "brillo": 1.05, "gamma": 1.08, "color": "cartoon", "cielo": false, "escalado": "Desactivado (100 %)", "nitidez": 0.8},
 }
 
 const RUTA = "user://graficos.cfg"

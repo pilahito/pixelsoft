@@ -85,6 +85,7 @@ PixelSoft 2 es un juego nativo hecho con **Godot 4** (sin navegador) para **Wind
 - **Mods** de datos (`.zip` con `mod.json`), que sobreviven a las actualizaciones. Guía en [MODS.md](MODS.md).
 - **Actualizador** integrado y **autoguardado** en `user://partida.json`.
 - Calidad **Bajo/Medio/Alto** (en el móvil empieza en Bajo), 30 fps como máximo y casi parado en segundo plano. Los árboles se dibujan con MultiMesh.
+- **Ultra (PC, Forward+)**: reflejos planos en el lago y los charcos, texturas PBR (color, normales, oclusión y rugosidad), farolas con luz volumétrica, bloom, gradación de color con LUT 3D y bosque procedural. En **Android** se queda la versión ligera: halos y haces de luz simulados, LUT, menos vegetación y el lago refleja solo el color del cielo.
 
 ![Pueblo](capturas/v2-pueblo.png)
 ![Interior](capturas/v2-interior.png)

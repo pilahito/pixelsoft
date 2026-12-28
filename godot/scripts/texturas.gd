@@ -7,7 +7,8 @@ extends RefCounted
 ## * Material "Color" de las casas (todo lo que no se tine): un shader que lee
 ##   la capa de textura del alfa del color de vertice -> 1 llamada de dibujo.
 ## Filtro: mipmaps + anisotropico (sin borrosidad ni parpadeo de lejos).
-## Movil/Baja: 256 px sin normales. PC Media: 512. Alta/Ultra: 512 + normales.
+## Movil/Baja: 256 px solo color. PC Media: 512. Alta/Ultra: PBR completo a 512
+## (color + normales + ORM: oclusion en R, rugosidad en G, metal en B).
 
 const DIR = "res://assets/texturas/"
 const CAPAS = ["liso", "madera", "piedra", "ladrillo", "cesped", "parquet", "baldosa", "tejas", "tela", "hormigon"]
@@ -28,6 +29,7 @@ uniform sampler2DArray capas : source_color, filter_linear_mipmap_anisotropic, r
 uniform float escalas[10];
 uniform float nitidez = 6.0;
 uniform sampler2DArray normales : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2DArray orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool usar_normales = false;
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -45,6 +47,8 @@ void fragment() {
 	ALBEDO = COLOR.rgb * t;
 	ROUGHNESS = clamp((id == 6 ? 0.5 : 0.85) - (dot(t, vec3(0.333)) - 0.85) * 0.6, 0.2, 1.0);
 	if (usar_normales) {
+		vec3 o = texture(orm, vec3(p.zy, c)).rgb * b.x + texture(orm, vec3(p.xz, c)).rgb * b.y + texture(orm, vec3(p.xy, c)).rgb * b.z;
+		AO = o.r; AO_LIGHT_AFFECT = 0.25; ROUGHNESS = o.g; METALLIC = o.b;
 		// Normales triplanares ("whiteout"): se suman en espacio de mundo
 		vec3 nx = texture(normales, vec3(p.zy, c)).rgb * 2.0 - 1.0;
 		vec3 ny = texture(normales, vec3(p.xz, c)).rgb * 2.0 - 1.0;
@@ -73,7 +77,7 @@ static func configurar(calidad_tex: String, movil: bool) -> void:
 	if _capas_mat:
 		_capas_mat.set_shader_parameter("capas", _array())
 		_capas_mat.set_shader_parameter("usar_normales", normales)
-		if normales: _capas_mat.set_shader_parameter("normales", _array_normales())
+		if normales: _mapas_capas()
 
 static func _imagen(nombre: String) -> Image:
 	var src: Texture2D = load(DIR + nombre + ".png")
@@ -98,17 +102,21 @@ static func _array() -> Texture2DArray:
 		var a = Texture2DArray.new(); a.create_from_images(imgs); _tex["__capas"] = a
 	return _tex["__capas"]
 
-## Normales de cada capa (plana si la capa no tiene mapa _n).
-static func _array_normales() -> Texture2DArray:
-	if not _tex.has("__normales"):
+static func _mapas_capas() -> void:
+	_capas_mat.set_shader_parameter("normales", _array_mapa("_n", Color(0.5, 0.5, 1.0)))
+	_capas_mat.set_shader_parameter("orm", _array_mapa("_orm", Color(1.0, 0.8, 0.0)))
+
+## Un mapa PBR por capa ('vacio' si la capa no lo tiene).
+static func _array_mapa(sufijo: String, vacio: Color) -> Texture2DArray:
+	if not _tex.has(sufijo):
 		var imgs: Array[Image] = []
 		for c in CAPAS:
-			var img: Image = _imagen(c + "_n") if ResourceLoader.exists(DIR + c + "_n.png") else null
+			var img: Image = _imagen(c + sufijo) if ResourceLoader.exists(DIR + c + sufijo + ".png") else null
 			if img == null:
-				img = Image.create(tam, tam, false, Image.FORMAT_RGBA8); img.fill(Color(0.5, 0.5, 1.0)); img.generate_mipmaps()
+				img = Image.create(tam, tam, false, Image.FORMAT_RGBA8); img.fill(vacio); img.generate_mipmaps()
 			imgs.append(img)
-		var a = Texture2DArray.new(); a.create_from_images(imgs); _tex["__normales"] = a
-	return _tex["__normales"]
+		var a = Texture2DArray.new(); a.create_from_images(imgs); _tex[sufijo] = a
+	return _tex[sufijo]
 
 static func _aplicar(m: StandardMaterial3D, tipo: String) -> void:
 	m.albedo_texture = tex(tipo)
@@ -119,6 +127,11 @@ static func _aplicar(m: StandardMaterial3D, tipo: String) -> void:
 	m.normal_enabled = hay_n
 	m.normal_texture = tex(tipo + "_n") if hay_n else null
 	m.normal_scale = 0.8
+	var orm = tex(tipo + "_orm") if normales and ResourceLoader.exists(DIR + tipo + "_orm.png") else null
+	m.ao_enabled = orm != null; m.ao_texture = orm; m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED; m.ao_light_affect = 0.25
+	m.roughness_texture = orm; m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	if orm: m.roughness = 1.0   # manda el mapa
+	elif tipo != "cristal": m.roughness = RUGOSIDAD.get(tipo, 0.9)
 
 ## Material texturizado y tintado (compartido entre todos los que piden lo mismo).
 static func material(tipo: String, color: Color, base: BaseMaterial3D = null) -> StandardMaterial3D:
@@ -142,7 +155,7 @@ static func material_capas() -> ShaderMaterial:
 		_capas_mat.set_shader_parameter("escalas", esc)
 		_capas_mat.set_shader_parameter("capas", _array())
 		_capas_mat.set_shader_parameter("usar_normales", normales)
-		if normales: _capas_mat.set_shader_parameter("normales", _array_normales())
+		if normales: _mapas_capas()
 	return _capas_mat
 
 static func tipo_de(nombre_material: String) -> String:
