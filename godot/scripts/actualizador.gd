@@ -12,12 +12,14 @@ const CFG = "user://ajustes.cfg"
 const DLLS = ["llama.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "libgodot_llama.windows.template_release.x86_64.dll"]
 
 static func es_mas_nueva(a: String, b: String) -> bool:
-	var pa = a.trim_prefix("v").split("."); var pb = b.trim_prefix("v").split(".")
+	# "2.2.0-beta.1" es anterior a "2.2.0": quien prueba la beta recibe luego la final
+	var sa = a.trim_prefix("v").split("-"); var sb = b.trim_prefix("v").split("-")
+	var pa = sa[0].split("."); var pb = sb[0].split(".")
 	for i in 3:
 		var x = int(pa[i]) if i < pa.size() else 0
 		var y = int(pb[i]) if i < pb.size() else 0
 		if x != y: return x > y
-	return false
+	return sa.size() == 1 and sb.size() > 1
 
 func comprobar(manual: bool) -> void:
 	var c = ConfigFile.new(); c.load(CFG)

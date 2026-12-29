@@ -582,7 +582,7 @@ func _tiempo_visual(delta: float) -> void:
 	if _lluvia == null:
 		_lluvia = _particulas(Color(0.7, 0.8, 1, 0.55), Vector2(0.03, 0.5), 18, int(5000 * budget))
 		_nieve_p = _particulas(Color(1, 1, 1, 0.9), Vector2(0.07, 0.07), 1.5, int(3000 * budget))
-		_manto = MeshInstance3D.new(); var pm = PlaneMesh.new(); pm.size = Vector2(Juego.ANCHO + 20, Juego.ALTO + 20); _manto.mesh = pm
+		_manto = MeshInstance3D.new(); var pm = PlaneMesh.new(); pm.size = Vector2(Juego.ANCHO + 240, Juego.ALTO + 240); _manto.mesh = pm
 		var mm = StandardMaterial3D.new(); mm.albedo_color = Color(1, 1, 1, 0); mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mm.roughness = 0.9
 		_manto.material_override = mm; _manto.layers = Agua.Plano.CAPA_SIN_REFLEJO; _manto.position = Vector3(Juego.ANCHO / 2.0, 0.07, Juego.ALTO / 2.0); add_child(_manto)
 	var c = Juego.clima
