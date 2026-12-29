@@ -1,7 +1,7 @@
 extends RefCounted
 ## Extras de PC (Forward+, Alto/Ultra): cielo dinamico con nubes, AgX, SDFGI,
-## SSR, SSAO/SSIL y sombras afinados, bloom suave, viento en los arboles y
-## agua con reflejos. En movil y en Bajo/Medio no se usa nada de esto.
+## SSR, SSAO/SSIL y sombras afinados, bloom y agua
+## con reflejos. En movil y en Bajo/Medio no se usa nada de esto.
 
 const SKY = """
 shader_type sky;
@@ -40,19 +40,6 @@ void sky() {
 	}
 	COLOR = col;
 }
-"""
-
-const ARBOL = """
-shader_type spatial;
-uniform vec3 color : source_color = vec3(0.3, 0.62, 0.3);
-uniform float viento = 0.05;
-void vertex() {
-	vec3 w = MODEL_MATRIX[3].xyz;
-	float k = clamp(VERTEX.y + 0.5, 0.0, 1.0);
-	VERTEX.x += sin(TIME * 1.4 + w.x * 0.37 + w.z * 0.21) * viento * k;
-	VERTEX.z += cos(TIME * 1.1 + w.x * 0.23) * viento * 0.6 * k;
-}
-void fragment() { ALBEDO = color; ROUGHNESS = 0.8; SSS_STRENGTH = 0.2; }
 """
 
 const AGUA = """
@@ -97,8 +84,9 @@ func aplicar(entorno: Environment, sol: DirectionalLight3D, v: Dictionary, activ
 	entorno.adjustment_contrast = v.gamma * 1.04
 	# Bloom suave: solo lo que de verdad brilla (ventanas de noche, sol)
 	entorno.glow_enabled = v.bloom
-	entorno.glow_hdr_threshold = 1.0; entorno.glow_intensity = 0.55; entorno.glow_bloom = 0.0; entorno.glow_strength = 0.9
-	entorno.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	entorno.glow_hdr_threshold = 1.0; entorno.glow_intensity = 0.7; entorno.glow_bloom = 0.0; entorno.glow_strength = 1.0
+	# SCREEN y no SOFTLIGHT: este ultimo apenas se nota sobre fondo oscuro, justo donde brillan farolas y ventanas
+	entorno.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	for i in 7: entorno.set_glow_level(i, 1.0 if i in [2, 3, 4] else 0.0)
 	# SDFGI (luz rebotada) afinado para un pueblo pequeno
 	if entorno.sdfgi_enabled:
@@ -119,6 +107,7 @@ func aplicar(entorno: Environment, sol: DirectionalLight3D, v: Dictionary, activ
 		entorno.volumetric_fog_anisotropy = 0.45; entorno.volumetric_fog_length = 90; entorno.volumetric_fog_detail_spread = 2.0
 		entorno.volumetric_fog_sky_affect = 0.15; entorno.volumetric_fog_ambient_inject = 0.3
 		sol.light_volumetric_fog_energy = 1.2
+		RenderingServer.environment_set_volumetric_fog_volume_size(128 if ultra else 64, 96 if ultra else 64)
 	# Sombras: mas cascadas, mezcladas, penumbra fina (sin emborronar)
 	if sol.shadow_enabled:
 		sol.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -148,10 +137,6 @@ func hora(h: float, nublado: float) -> void:
 func paso(delta: float) -> void:
 	_t += delta
 	if fmod(_t, 0.5) < delta: cielo_mat.set_shader_parameter("viento", Vector2(_t * 0.004, _t * 0.0016))
-
-func material_arbol(color: Color) -> ShaderMaterial:
-	var m = ShaderMaterial.new(); m.shader = Shader.new(); m.shader.code = ARBOL
-	m.set_shader_parameter("color", color); return m
 
 static func material_agua() -> ShaderMaterial:
 	var m = ShaderMaterial.new(); m.shader = Shader.new(); m.shader.code = AGUA; return m

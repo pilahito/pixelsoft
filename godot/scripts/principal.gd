@@ -13,7 +13,16 @@ var entorno: Environment
 var camara_rig: Node3D
 var camara: Camera3D
 var ui: Control
-var _arboles_hechos = false
+const Vegetacion = preload("res://scripts/vegetacion.gd")
+const Farolas = preload("res://scripts/farolas.gd")
+const Agua = preload("res://scripts/agua.gd")
+const Lut = preload("res://scripts/lut_color.gd")
+var vegetacion: Vegetacion
+var farolas: Farolas
+var agua: Agua
+var _movil := OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--movil")   # --movil lo simula en PC
+var _huella_arboles := ""
+var _huella_edificios := ""
 
 func _ready() -> void:
 	Engine.max_fps = 30   # suficiente para un juego de gestion y ahorra bateria
@@ -46,7 +55,7 @@ func _guardar_ajuste(k: String, v) -> void:
 func _notification(what: int) -> void:
 	# En segundo plano no se pinta nada (bateria del movil).
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT: Engine.max_fps = 2
-	elif what == NOTIFICATION_APPLICATION_FOCUS_IN: Engine.max_fps = 30
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN: Engine.max_fps = _limite_fps()
 
 # ------------------------------------------------------------- mundo 3D
 func _crear_mundo() -> void:
@@ -60,14 +69,18 @@ func _crear_mundo() -> void:
 	we.environment = entorno; add_child(we)
 	sol = DirectionalLight3D.new(); sol.light_energy = 1.2; add_child(sol)
 	# Suelo y calle
-	var suelo = MeshInstance3D.new(); var pm = PlaneMesh.new(); pm.size = Vector2(Juego.ANCHO + 20, Juego.ALTO + 20)
+	var suelo = MeshInstance3D.new(); var pm = PlaneMesh.new(); pm.size = Vector2(Juego.ANCHO + 240, Juego.ALTO + 240)
 	suelo.mesh = pm; suelo.position = Vector3(Juego.ANCHO / 2.0, 0, Juego.ALTO / 2.0)
 	suelo.material_override = Texturas.material("cesped", Color(0.5, 0.78, 0.45)); add_child(suelo)
-	var calle = MeshInstance3D.new(); var bm = BoxMesh.new(); bm.size = Vector3(Juego.ANCHO + 20, 0.04, 1.6)
+	var calle = MeshInstance3D.new(); var bm = BoxMesh.new(); bm.size = Vector3(Juego.ANCHO + 240, 0.04, 1.6)
 	calle.mesh = bm; calle.position = Vector3(Juego.ANCHO / 2.0, 0.02, Juego.CALLE_Y + 0.5)
 	calle.material_override = Texturas.material("asfalto", Color(0.38, 0.38, 0.42)); add_child(calle)
-	var linea = MeshInstance3D.new(); var lm = BoxMesh.new(); lm.size = Vector3(Juego.ANCHO + 20, 0.05, 0.08)
+	var linea = MeshInstance3D.new(); var lm = BoxMesh.new(); lm.size = Vector3(Juego.ANCHO + 240, 0.05, 0.08)
 	linea.mesh = lm; linea.position = calle.position + Vector3(0, 0.01, 0); linea.material_override = _mat(Color(0.95, 0.9, 0.6)); add_child(linea)
+	for s in [suelo, calle, linea]: s.layers = Agua.Plano.CAPA_SIN_REFLEJO
+	vegetacion = Vegetacion.new(); add_child(vegetacion)
+	farolas = Farolas.new(); add_child(farolas)
+	agua = Agua.new(); add_child(agua)
 	# Camara
 	camara_rig = Node3D.new(); camara_rig.set_script(preload("res://scripts/camara.gd"))
 	var cam = Camera3D.new(); cam.name = "Camera3D"; cam.fov = 45; cam.far = 200
@@ -79,27 +92,26 @@ func _mat(c: Color) -> StandardMaterial3D:
 	var m = StandardMaterial3D.new(); m.albedo_color = c; m.roughness = 0.95
 	return m
 
-## Arboles con MultiMesh: cientos de arboles cuestan una sola llamada de dibujo.
-func _crear_arboles() -> void:
-	var lista: Array = Juego.pueblo.arboles
-	for parte in [[CylinderMesh.new(), Color(0.45, 0.3, 0.18), 0.5, Vector3(0.3, 1, 0.3)], [SphereMesh.new(), Color(0.3, 0.62, 0.3), 1.5, Vector3(1.4, 1.6, 1.4)]]:
-		var mm = MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
-		var malla: PrimitiveMesh = parte[0]
-		if malla is CylinderMesh: malla.top_radius = 0.5; malla.bottom_radius = 0.5; malla.height = 1; malla.radial_segments = 6
-		else: malla.radial_segments = 7; malla.rings = 4
-		malla.material = _mat(parte[1])
-		# Viento en las copas (solo PC; en movil sigue el material simple)
-		if malla is SphereMesh and RenderingServer.get_rendering_device() != null and not OS.has_feature("mobile"): malla.material = GPC.material_arbol(parte[1])
-		mm.mesh = malla; mm.instance_count = lista.size()
-		for i in lista.size():
-			var a = lista[i]
-			var s: float = 0.8 + fmod(a[0] * 7.3 + a[1] * 3.1, 0.5)
-			mm.set_instance_transform(i, Transform3D(Basis.from_scale(parte[3] * s), Vector3(a[0] + 0.5, parte[2] * s, a[1] + 0.5)))
-		var mmi = MultiMeshInstance3D.new(); mmi.multimesh = mm; mmi.name = "Arboles"; add_child(mmi)
-	_arboles_hechos = true
+func _ocupado() -> Array:
+	return Juego.pueblo.edificios.map(func(e): return Rect2(e.x, e.y, e.w, e.h))
+
+## Arboles, farolas y paisaje (MultiMesh). Se rehacen solo si cambia el pueblo:
+## asi no quedan arboles ni hierba atravesando un edificio nuevo.
+func _paisaje() -> void:
+	var ha = str(Juego.pueblo.arboles)
+	if ha != _huella_arboles: _huella_arboles = ha; vegetacion.pueblo(Juego.pueblo.arboles)
+	var ocupado = _ocupado(); var he = str(ocupado)
+	if he == _huella_edificios: return
+	_huella_edificios = he
+	farolas.colocar(ocupado); vegetacion.rehacer_paisaje(ocupado, _alcance_detalle())
+	if _nodo_hierba:
+		_nodo_hierba.queue_free(); _nodo_hierba = null; _hierba(G.v.hierba)
+
+func _alcance_detalle() -> float:
+	return 40.0 * G.v.get("lod", 1.0)
 
 func _sincronizar() -> void:
-	if not _arboles_hechos: _crear_arboles()
+	_paisaje()
 	_luz_del_dia()
 	for e in Juego.pueblo.edificios: _edificio(e)
 	for a in Juego.agentes: _agente(a)
@@ -107,10 +119,7 @@ func _sincronizar() -> void:
 
 func _luz_del_dia() -> void:
 	var h: float = Juego.hora
-	var t = (h - 6.0) / 12.0
 	var de_dia = h >= 6 and h < 20
-	sol.rotation = Vector3(-lerpf(0.2, PI - 0.2, clampf(t, 0, 1)) if de_dia else -0.9, 0.7, 0)
-	sol.light_energy = 1.25 if de_dia else 0.15
 	sol.light_color = Color(1, 0.85, 0.7) if (h < 8 or h >= 18) else Color(1, 0.98, 0.94)
 	var cielo = Color(0.55, 0.75, 0.95)
 	if h >= 18 and h < 21: cielo = Color(0.95, 0.6, 0.45)
@@ -122,12 +131,29 @@ func _luz_del_dia() -> void:
 		GPC.hora(h, nublado)
 		entorno.ambient_light_energy = (0.9 if de_dia else 0.12) * (0.5 if entorno.sdfgi_enabled else 1.0)
 		# Noche de verdad: luna fria y tenue, niebla sin luz ambiente (asi brillan las ventanas)
-		if not de_dia: sol.light_energy = 0.1; sol.light_color = Color(0.6, 0.7, 1.0)
+		if not de_dia: sol.light_color = Color(0.6, 0.7, 1.0)
 		entorno.volumetric_fog_ambient_inject = 0.3 if de_dia else 0.02
-		entorno.volumetric_fog_density = 0.006 if de_dia else 0.003
+		# Mas densa al amanecer y al atardecer: ahi se ven los rayos de sol entre los arboles
+		var rasante = clampf(1.0 - minf(absf(h - 7.0), absf(h - 18.5)) / 2.5, 0.0, 1.0)
+		entorno.volumetric_fog_density = lerpf(0.005, 0.014, rasante) if de_dia else 0.012
 		entorno.ambient_light_sky_contribution = 0.75 if de_dia else 0.4
-		if entorno.sdfgi_enabled: entorno.sdfgi_energy = 0.9 if de_dia else 0.4
+		if entorno.sdfgi_enabled: entorno.sdfgi_energy = 0.9 if de_dia else 0.7
+	entorno.adjustment_color_correction = Lut.textura(G.v.get("color", "neutra"), not de_dia and _pc_ext)
+	agua.ambiente(cielo.lerp(Color(0.8, 0.88, 1.0), 0.3) if de_dia else cielo, 1.0 if de_dia else 0.15, (0.22 if h < 9 or h >= 19 else 0.0) if entorno.volumetric_fog_enabled else 0.0)
 	_luces_casas()
+
+## El sol avanza de continuo (una hora de juego dura 2,5 s: a saltos se notaba).
+func _mover_sol() -> void:
+	var h = Juego.hora + clampf(Juego._acum / Juego.SEG_POR_HORA, 0.0, 1.0)
+	var de_dia = h >= 6.0 and h < 20.0
+	sol.rotation = Vector3(-lerpf(0.2, PI - 0.2, (h - 6.0) / 14.0) if de_dia else -0.9, 0.7, 0)
+
+## Energia del sol o la luna: se apaga justo cuando una releva al otro (6 h y 20 h).
+func _energia_sol(t: String) -> float:
+	var h = Juego.hora + clampf(Juego._acum / Juego.SEG_POR_HORA, 0.0, 1.0)
+	var relevo = clampf(minf(absf(h - 6.0), absf(h - 20.0)) / 0.8, 0.0, 1.0)
+	if h < 6.0 or h >= 20.0: return (0.22 if _pc_ext else 0.15) * relevo
+	return (0.5 if t in ["lluvia", "tormenta", "nublado", "niebla", "nieve", "granizo"] else (1.5 if t == "calor" else 1.2)) * relevo
 
 func _edificio(e: Dictionary) -> void:
 	var n: Node3D = nodos_edificio.get(e.id)
@@ -157,7 +183,7 @@ func _edificio(e: Dictionary) -> void:
 		andamio.mesh = bm; var m = _mat(Color(0.95, 0.75, 0.2, 0.55)); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; andamio.material_override = m
 		n.add_child(andamio)
 		var cartel = Label3D.new(); cartel.name = "Cartel"; cartel.billboard = BaseMaterial3D.BILLBOARD_ENABLED; cartel.font_size = 48
-		cartel.outline_size = 12; cartel.pixel_size = 0.02; cartel.position = Vector3(0, 4, 0); cartel.no_depth_test = true; n.add_child(cartel)
+		cartel.outline_size = 12; cartel.pixel_size = 0.02; cartel.position = Vector3(0, 4, 0); cartel.no_depth_test = true; cartel.layers = Agua.Plano.CAPA_SIN_REFLEJO; n.add_child(cartel)
 		nodos_edificio[e.id] = n
 	var obra: bool = e.progreso < 100
 	var modelo_n: Node3D = n.get_node("Modelo")
@@ -196,7 +222,7 @@ func _agente(a: Dictionary) -> void:
 		var gema = MeshInstance3D.new(); var gm = SphereMesh.new(); gm.radial_segments = 4; gm.rings = 1; gm.radius = 0.18; gm.height = 0.6
 		gema.mesh = gm; gema.position.y = 2.2; raiz.add_child(gema)
 		var nombre = Label3D.new(); nombre.text = a.nombre; nombre.billboard = BaseMaterial3D.BILLBOARD_ENABLED; nombre.font_size = 28
-		nombre.outline_size = 8; nombre.pixel_size = 0.015; nombre.position.y = 2.65; nombre.no_depth_test = true; raiz.add_child(nombre)
+		nombre.outline_size = 8; nombre.pixel_size = 0.015; nombre.position.y = 2.65; nombre.no_depth_test = true; nombre.layers = Agua.Plano.CAPA_SIN_REFLEJO; raiz.add_child(nombre)
 		var inicio = Juego.puerta_de(a.lugar, a.id)
 		raiz.position = Vector3(inicio.x, 0, inicio.y)
 		var coche = MeshInstance3D.new(); var cm = BoxMesh.new(); cm.size = Vector3(1.6, 0.8, 0.9); coche.mesh = cm
@@ -206,7 +232,7 @@ func _agente(a: Dictionary) -> void:
 		var mm2 = StandardMaterial3D.new(); mm2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		var g2 = GradientTexture2D.new(); g2.fill = GradientTexture2D.FILL_RADIAL; g2.fill_from = Vector2(0.5, 0.5); g2.fill_to = Vector2(1, 0.5)
 		var gr = Gradient.new(); gr.set_color(0, Color(0, 0, 0, 0.45)); gr.set_color(1, Color(0, 0, 0, 0)); g2.gradient = gr
-		mm2.albedo_texture = g2; mancha.material_override = mm2; mancha.position.y = 0.03
+		mm2.albedo_texture = g2; mancha.material_override = mm2; mancha.position.y = 0.03; mancha.layers = Agua.Plano.CAPA_SIN_REFLEJO
 		mancha.visible = not sol.shadow_enabled; raiz.add_child(mancha)
 		d = {"raiz": raiz, "anim": anim, "gema": gema, "cuerpo": cuerpo, "coche": coche, "uniforme": "", "mancha": mancha, "mat": vest.mat, "caras": vest.caras, "cara": ""}
 		nodos_agente[a.id] = d
@@ -227,7 +253,9 @@ var _frame = 0
 var _acum_sim = {}
 func _process(delta: float) -> void:
 	_frame += 1
+	_mover_sol()
 	_tiempo_visual(delta)
+	agua.paso(camara, entorno, Juego.clima.charcos if calidad in ["alto", "ultra"] or _pc_ext else 0.0, _lluvia.emitting)
 	if _pc_ext: GPC.paso(delta)
 	if _fps_lbl and _fps_lbl.visible: _fps_lbl.text = "%d FPS" % Engine.get_frames_per_second()
 	for a in Juego.agentes:
@@ -260,6 +288,7 @@ func _process(delta: float) -> void:
 			d.cuerpo.visible = a.lugar != "trabajo"
 			anim = ANIM_ACTIVIDAD.get(a.actividad, "Idle")
 		if d.anim and d.anim.current_animation != anim and d.anim.has_animation(anim): d.anim.play(anim, 0.25)
+		if d.anim: d.anim.speed_scale = clampf(Juego.velocidad, 0.5, 4.0) if anim == "Walk" else 1.0   # los pies no patinan al acelerar
 		_cara(d, a, anim)
 		d.gema.rotation.y += delta * 2.0
 		d.gema.position.y = 2.2 + sin(Time.get_ticks_msec() / 400.0) * 0.06
@@ -307,11 +336,14 @@ func poner_calidad(q: String) -> void:
 	G.poner_preset(q)
 	aplicar_graficos()
 
+func _limite_fps() -> int:
+	return {"30": 30, "60": 60, "90": 90, "120": 120}.get(G.v.get("fps", "30"), 0)
+
 ## Aplica todos los ajustes en caliente.
 func aplicar_graficos() -> void:
 	var v = G.v
 	var vp = get_viewport()
-	var pc = RenderingServer.get_rendering_device() != null and not OS.has_feature("mobile")
+	var pc = RenderingServer.get_rendering_device() != null and not _movil
 	var sq = ["no", "baja", "media", "alta", "ultra"].find(v.sombras)
 	sol.shadow_enabled = sq > 0
 	if sq > 0:
@@ -355,10 +387,10 @@ func aplicar_graficos() -> void:
 	else:
 		vp.scaling_3d_scale = 1.0
 	vp.mesh_lod_threshold = 4.0 / v.lod
-	Texturas.configurar(v.texturas, OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--movil"))
+	Texturas.configurar(v.texturas, _movil)
 	ProjectSettings.set_setting("rendering/textures/default_filters/texture_mipmap_bias", {"baja": 1.0, "media": 0.0, "alta": -0.5}[v.texturas])
 	camara.far = v.vista
-	Engine.max_fps = {"30": 30, "60": 60, "90": 90, "120": 120}.get(v.fps, 0)
+	Engine.max_fps = _limite_fps()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if v.vsync else DisplayServer.VSYNC_DISABLED)
 	# Profundidad de campo y "desenfoque de movimiento" (aprox. con DOF lejano en camara)
 	var attr = CameraAttributesPractical.new()
@@ -379,7 +411,10 @@ func aplicar_graficos() -> void:
 	_pc_ext = pc and v.get("cielo", false)
 	GPC.aplicar(entorno, sol, v, _pc_ext, calidad == "ultra")
 	Texturas.agua = GPC.material_agua() if pc else null
-	if _pc_ext: _luz_del_dia()
+	farolas.modo(pc and calidad != "bajo", v.bloom, entorno.volumetric_fog_enabled)
+	vegetacion.paisaje(v.get("paisaje", 60), _ocupado(), _alcance_detalle())
+	agua.configurar(v.get("reflejo_plano", "no") if pc else "no")
+	_luz_del_dia()
 	for d in nodos_agente.values(): d.mancha.visible = not sol.shadow_enabled
 	_detalle_casas()
 	_hierba(v.hierba)
@@ -422,7 +457,7 @@ func _hierba(densidad: float) -> void:
 		var t = Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.6, 1.4)), pos[i])
 		mm.set_instance_transform(i, t)
 	_nodo_hierba = MultiMeshInstance3D.new(); _nodo_hierba.multimesh = mm
-	_nodo_hierba.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(_nodo_hierba)
+	_nodo_hierba.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; _nodo_hierba.layers = Agua.Plano.CAPA_SIN_REFLEJO; add_child(_nodo_hierba)
 	mm.visible_instance_count = int(mm.instance_count * densidad / 100.0)
 
 ## Elige Ultra en GPUs dedicadas potentes.
@@ -500,11 +535,20 @@ func _captura_y_salir() -> void:
 	if args.has("--v21"): G.v.cielo = false; aplicar_graficos()
 	if args.has("--fsr2"): G.v.escalado = "FSR 2.2 · Calidad"; aplicar_graficos()
 	if args.has("--movil"): G.v = G.PRESETS.medio_movil.duplicate(); G.v.contador = true; calidad = "medio"; aplicar_graficos()
+	if args.has("--ajustes"):   # clave=valor,clave=valor (los del menu avanzado)
+		for par in args[args.find("--ajustes") + 1].split(","):
+			var kv = par.split("="); G.v[kv[0]] = (kv[1] == "si") if G.v.get(kv[0]) is bool else (float(kv[1]) if kv[1].is_valid_float() else kv[1])
+		aplicar_graficos()
 	if args.has("--pestana"): ui.abrir(args[args.find("--pestana") + 1])
 	if args.has("--sin-ui"):
 		ui.visible = false
 		for l in find_children("*", "Label3D", true, false): l.visible = false
-	for i in 90: await get_tree().process_frame
+	if args.has("--vista"):   # x,z,distancia,yaw,pitch
+		var n = args[args.find("--vista") + 1].split_floats(",")
+		camara_rig.objetivo = Vector3(n[0], 0, n[1]); camara_rig.distancia = n[2]; camara_rig.yaw = n[3]; camara_rig.pitch = n[4]; camara_rig._aplicar()
+	if args.has("--hora"): Juego.hora = int(args[args.find("--hora") + 1]); Juego.velocidad = 0.0; _sincronizar(); sol.light_energy = _energia_sol(Juego.clima.tipo)
+	if args.has("--desfile") or args.has("--escaparate"): vegetacion.visible = false
+	for i in (int(args[args.find("--fotogramas") + 1]) if args.has("--fotogramas") else 90): await get_tree().process_frame
 	var img = get_viewport().get_texture().get_image()
 	var ruta: String = args[args.find("--captura") + 1]
 	img.save_png(ruta)
@@ -529,7 +573,7 @@ func _particulas(color: Color, tam: Vector2, vel: float, cantidad: int) -> GPUPa
 	var m = StandardMaterial3D.new(); m.albedo_color = color; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y if vel > 5 else BaseMaterial3D.BILLBOARD_ENABLED
 	q.material = m; p.draw_pass_1 = q
-	p.position.y = 18; p.emitting = false; add_child(p)
+	p.position.y = 18; p.emitting = false; p.layers = Agua.Plano.CAPA_SIN_REFLEJO; add_child(p)
 	return p
 
 func _tiempo_visual(delta: float) -> void:
@@ -538,9 +582,9 @@ func _tiempo_visual(delta: float) -> void:
 	if _lluvia == null:
 		_lluvia = _particulas(Color(0.7, 0.8, 1, 0.55), Vector2(0.03, 0.5), 18, int(5000 * budget))
 		_nieve_p = _particulas(Color(1, 1, 1, 0.9), Vector2(0.07, 0.07), 1.5, int(3000 * budget))
-		_manto = MeshInstance3D.new(); var pm = PlaneMesh.new(); pm.size = Vector2(Juego.ANCHO + 20, Juego.ALTO + 20); _manto.mesh = pm
+		_manto = MeshInstance3D.new(); var pm = PlaneMesh.new(); pm.size = Vector2(Juego.ANCHO + 240, Juego.ALTO + 240); _manto.mesh = pm
 		var mm = StandardMaterial3D.new(); mm.albedo_color = Color(1, 1, 1, 0); mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mm.roughness = 0.9
-		_manto.material_override = mm; _manto.position = Vector3(Juego.ANCHO / 2.0, 0.07, Juego.ALTO / 2.0); add_child(_manto)
+		_manto.material_override = mm; _manto.layers = Agua.Plano.CAPA_SIN_REFLEJO; _manto.position = Vector3(Juego.ANCHO / 2.0, 0.07, Juego.ALTO / 2.0); add_child(_manto)
 	var c = Juego.clima
 	var t: String = c.tipo
 	_lluvia.global_position = Vector3(camara_rig.objetivo.x, 18, camara_rig.objetivo.z)
@@ -549,23 +593,21 @@ func _tiempo_visual(delta: float) -> void:
 	_nieve_p.emitting = t == "nieve"
 	if t == "granizo": _lluvia.draw_pass_1.size = Vector2(0.08, 0.08)
 	elif _lluvia.draw_pass_1.size.x != 0.03: _lluvia.draw_pass_1.size = Vector2(0.03, 0.5)
-	# Manto de nieve que cuaja y suelo mojado reflectante (charcos) en Alto/Ultra.
+	# Manto de nieve que cuaja y (los charcos estan en agua.gd).
 	var mat: StandardMaterial3D = _manto.material_override
-	var alto = calidad in ["alto", "ultra"]
 	if c.nieve > 0.01:
 		mat.albedo_color = Color(0.97, 0.98, 1, c.nieve * 0.9); mat.roughness = 0.9; mat.metallic = 0.0
-	elif alto and c.charcos > 0.01:
-		mat.albedo_color = Color(0.25, 0.3, 0.35, c.charcos * 0.35); mat.roughness = 0.05; mat.metallic = 0.3
 	else: mat.albedo_color.a = 0.0
 	# Niebla
 	entorno.fog_enabled = t == "niebla" or (t in ["lluvia", "tormenta"] and not movil)
 	entorno.fog_density = 0.04 if t == "niebla" else 0.008
-	entorno.fog_light_color = Color(0.75, 0.78, 0.82)
+	entorno.fog_light_color = Color(0.75, 0.78, 0.82) if not Juego.es_noche() else Color(0.10, 0.12, 0.18)
 	# Tormenta: relampagos y trueno
 	if t == "tormenta" and randf() < delta * 0.15 * Juego.velocidad: _rayo = 1.0; _trueno()
 	_rayo = maxf(0.0, _rayo - delta * 4)
-	sol.light_energy = lerpf(sol.light_energy, (0.5 if t in ["lluvia", "tormenta", "nublado", "niebla", "nieve", "granizo"] else (1.5 if t == "calor" else 1.2)) if not Juego.es_noche() else 0.15, 0.05) + _rayo * 3.0
+	sol.light_energy = lerpf(sol.light_energy, _energia_sol(t), 0.05) + _rayo * 3.0
 	# Viento: la hierba se mece (shader de vertices, sin coste de CPU)
+	vegetacion.viento(0.16 if t in ["tormenta", "granizo"] else 0.05)
 	if _nodo_hierba: _nodo_hierba.multimesh.mesh.material.set_shader_parameter("viento", 0.25 if t in ["tormenta", "lluvia", "granizo"] else 0.06)
 	if _clima_visto != t:
 		_clima_visto = t
@@ -650,10 +692,11 @@ func _luces_casas() -> void:
 	var h: float = Juego.hora
 	var noche = h >= 19 or h < 7
 	var anoche = clampf((h - 18.0) / 2.0, 0, 1) if h >= 18 else (1.0 if h < 6 else clampf((7.0 - h), 0, 1))
-	if _cristal_casas: _cristal_casas.emission_energy_multiplier = 1.4 * anoche
-	if _lampara_casas: _lampara_casas.emission_energy_multiplier = 0.3 + 2.0 * anoche
+	if _cristal_casas: _cristal_casas.emission_energy_multiplier = (2.6 if _pc_ext and G.v.bloom else 1.4) * anoche   # > 1 en HDR: lo recoge el bloom
+	if _lampara_casas: _lampara_casas.emission_energy_multiplier = 0.3 + (4.0 if _pc_ext and G.v.bloom else 2.0) * anoche
+	farolas.encender(anoche)
 	# Luces reales solo en PC (Forward+) y calidad media o superior
-	var pc = not OS.has_feature("mobile") and calidad != "bajo"
+	var pc = not _movil and calidad != "bajo"
 	for l in _luces:
 		if not is_instance_valid(l): continue
 		l.visible = pc and noche

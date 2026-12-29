@@ -5,7 +5,7 @@ extends Node
 signal cambiado
 signal suceso(texto: String)
 
-const VERSION = "2.1.0"
+const VERSION = "2.2.0-beta.1"
 const RUTA_PARTIDA = "user://partida.json"
 const NECESIDADES = ["hambre", "sueno", "diversion", "higiene", "social"]
 const ANCHO = 40
